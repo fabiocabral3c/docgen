@@ -1,0 +1,53 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: docgen-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: file:/app/data/prod.db
+      PORT: 3001
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+      JWT_SECRET: ${JWT_SECRET:-change_this_secret_in_production_min_32_chars}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost/api/auth/google/callback}
+      ZAPSIGN_API_TOKEN: ${ZAPSIGN_API_TOKEN:-}
+      ZAPSIGN_API_URL: ${ZAPSIGN_API_URL:-https://api.zapsign.com.br/api/v1}
+      UPLOAD_DIR: /app/uploads
+      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+      PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium-browser
+    volumes:
+      - db_data:/app/data
+      - uploads_data:/app/uploads
+    networks:
+      - docgen-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: docgen-frontend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - docgen-net
+
+volumes:
+  db_data:
+  uploads_data:
+
+networks:
+  docgen-net:
+    driver: bridge

@@ -1,0 +1,470 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id           String   @id @default(uuid())
+  name         String
+  slug         String   @unique
+  email        String
+  phone        String?
+  plan         String   @default("documents") // documents | clinic
+  credits      Int      @default(0)
+  isActive     Boolean  @default(true)
+  notes        String?  // admin notes
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  templates            Template[]
+  formLinks            FormLink[]
+  users                User[]
+  trainingVideos       TrainingVideo[]
+  professionals        Professional[]
+  procedures           Procedure[]
+  packages             Package[]
+  patients             Patient[]
+  contracts            Contract[]
+  appointments         Appointment[]
+  records              MedicalRecord[]
+  payments             Payment[]
+  expenses             Expense[]
+  documentRequirements DocumentRequirement[]
+  orientations         Orientation[]
+  subscriptions        Subscription[]
+}
+
+model Subscription {
+  id          String    @id @default(uuid())
+  companyId   String
+  type        String    // credits_starter | credits_essential | credits_pro | plan_clinic
+  amount      Float
+  credits     Int       @default(0) // credits added (for credit packages)
+  paymentMethod String? // pix | credit_card | boleto
+  status      String    @default("active") // active | cancelled | expired | pending
+  startsAt    DateTime  @default(now())
+  expiresAt   DateTime?
+  paidAt      DateTime?
+  notes       String?
+  createdAt   DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+  @@index([companyId])
+  @@index([status])
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String?
+  googleId  String?  @unique
+  avatar    String?
+  role      String   @default("member") // superadmin, owner, admin, member
+  companyId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company  Company?  @relation(fields: [companyId], references: [id])
+  sessions Session[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TrainingVideo {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  videoUrl    String
+  thumbnail   String?
+  category    String?  @default("Geral")
+  duration    String?
+  order       Int      @default(0)
+  isGlobal    Boolean  @default(true)
+  companyId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id])
+}
+
+model Template {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  content     String   // HTML content with {{variable}} placeholders
+  variables   String   // JSON string: array of {key, label, type, required}
+  companyId   String?  // null = global template (available to all clinics)
+  isGlobal    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  category    String?  // e.g. "contrato", "consentimento", "anamnese"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company              Company?              @relation(fields: [companyId], references: [id])
+  formLinks            FormLink[]
+  documentRequirements DocumentRequirement[]
+}
+
+model FormLink {
+  id             String    @id @default(uuid())
+  token          String    @unique
+  templateId     String
+  companyId      String
+  recipientName  String?
+  recipientEmail String?
+  status         String    @default("pending") // pending, filled, signed, cancelled
+  formData       String?   // JSON string with filled form data
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  expiresAt      DateTime?
+
+  template         Template          @relation(fields: [templateId], references: [id])
+  company          Company           @relation(fields: [companyId], references: [id])
+  document         Document?
+  contractDocument ContractDocument?
+}
+
+model Document {
+  id         String    @id @default(uuid())
+  formLinkId String    @unique
+  pdfPath    String    // local path or cloud URL
+  zapSignId  String?   // ZapSign document ID
+  zapSignUrl String?   // signing URL
+  status     String    @default("generated") // generated, sent, signed, cancelled
+  signers    String?   // JSON string
+  signedAt   DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  formLink FormLink @relation(fields: [formLinkId], references: [id])
+}
+
+model Professional {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  email       String?
+  phone       String?
+  specialty   String
+  licenseCode String?
+  bio         String?
+  avatarUrl   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  company      Company       @relation(fields: [companyId], references: [id])
+  appointments Appointment[]
+  records      MedicalRecord[]
+  schedules    ProfessionalSchedule[]
+  procedures   ProfessionalProcedure[]
+  contracts    Contract[]
+  @@index([companyId])
+}
+
+model ProfessionalProcedure {
+  id             String @id @default(uuid())
+  professionalId String
+  procedureId    String
+  professional Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  procedure    Procedure    @relation(fields: [procedureId], references: [id], onDelete: Cascade)
+  @@unique([professionalId, procedureId])
+}
+
+model Procedure {
+  id              String   @id @default(uuid())
+  companyId       String
+  name            String
+  description     String?
+  durationMinutes Int      @default(60)
+  price           Float
+  category        String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  company              Company               @relation(fields: [companyId], references: [id])
+  packageItems         PackageItem[]
+  contractItems        ContractItem[]
+  appointments         Appointment[]
+  documentRequirements DocumentRequirement[]
+  orientations         Orientation[]
+  professionals        ProfessionalProcedure[]
+  @@index([companyId])
+}
+
+model Package {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  description String?
+  totalPrice  Float
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  company              Company               @relation(fields: [companyId], references: [id])
+  items                PackageItem[]
+  contracts            Contract[]
+  documentRequirements DocumentRequirement[]
+  orientations         Orientation[]
+  @@index([companyId])
+}
+
+model PackageItem {
+  id          String  @id @default(uuid())
+  packageId   String
+  procedureId String
+  quantity    Int     @default(1)
+  package   Package   @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  procedure Procedure @relation(fields: [procedureId], references: [id])
+  @@unique([packageId, procedureId])
+}
+
+model Patient {
+  id        String    @id @default(uuid())
+  companyId String
+  name      String
+  cpf       String?
+  birthDate DateTime?
+  gender    String?
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  company      Company         @relation(fields: [companyId], references: [id])
+  contracts    Contract[]
+  appointments Appointment[]
+  records      MedicalRecord[]
+  @@unique([companyId, cpf])
+  @@index([companyId])
+}
+
+model Contract {
+  id             String   @id @default(uuid())
+  companyId      String
+  patientId      String
+  professionalId String?
+  packageId      String?
+  status         String   @default("active")
+  totalAmount    Float
+  paidAmount     Float    @default(0)
+  notes          String?
+  signedAt       DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  company      Company        @relation(fields: [companyId], references: [id])
+  patient      Patient        @relation(fields: [patientId], references: [id])
+  professional Professional?  @relation(fields: [professionalId], references: [id])
+  package      Package?       @relation(fields: [packageId], references: [id])
+  items     ContractItem[]
+  sessions  ContractSession[]
+  payments  Payment[]
+  documents ContractDocument[]
+  @@index([companyId, patientId])
+  @@index([companyId, status])
+}
+
+model ContractItem {
+  id          String @id @default(uuid())
+  contractId  String
+  procedureId String
+  quantity    Int
+  unitPrice   Float
+  contract  Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  procedure Procedure @relation(fields: [procedureId], references: [id])
+  sessions  ContractSession[]
+}
+
+model ContractSession {
+  id             String  @id @default(uuid())
+  contractId     String
+  contractItemId String
+  sessionNumber  Int
+  status         String  @default("pending")
+  appointmentId  String? @unique
+  contract     Contract      @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contractItem ContractItem  @relation(fields: [contractItemId], references: [id])
+  appointment  Appointment?  @relation(fields: [appointmentId], references: [id])
+  @@index([contractId])
+}
+
+model Appointment {
+  id                String   @id @default(uuid())
+  companyId         String
+  patientId         String
+  professionalId    String
+  procedureId       String?
+  contractSessionId String?  @unique
+  scheduledAt       DateTime
+  durationMinutes   Int      @default(60)
+  status            String   @default("scheduled")
+  notes             String?
+  cancellationReason String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  company         Company          @relation(fields: [companyId], references: [id])
+  patient         Patient          @relation(fields: [patientId], references: [id])
+  professional    Professional     @relation(fields: [professionalId], references: [id])
+  procedure       Procedure?       @relation(fields: [procedureId], references: [id])
+  contractSession ContractSession?
+  record          MedicalRecord?
+  @@index([companyId, professionalId, scheduledAt])
+  @@index([companyId, patientId])
+}
+
+model MedicalRecord {
+  id             String   @id @default(uuid())
+  companyId      String
+  patientId      String
+  professionalId String
+  appointmentId  String?  @unique
+  title          String?
+  content        String
+  attachments    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  company      Company      @relation(fields: [companyId], references: [id])
+  patient      Patient      @relation(fields: [patientId], references: [id])
+  professional Professional @relation(fields: [professionalId], references: [id])
+  appointment  Appointment? @relation(fields: [appointmentId], references: [id])
+  @@index([companyId, patientId])
+}
+
+model Payment {
+  id           String    @id @default(uuid())
+  companyId    String
+  contractId   String
+  amount       Float
+  method       String    @default("pix")
+  installments Int       @default(1)
+  status       String    @default("pending")
+  paidAt       DateTime?
+  dueDate      DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  company  Company  @relation(fields: [companyId], references: [id])
+  contract Contract @relation(fields: [contractId], references: [id])
+  @@index([companyId, status])
+  @@index([contractId])
+}
+
+model Expense {
+  id          String    @id @default(uuid())
+  companyId   String
+  description String
+  amount      Float
+  category    String?
+  dueDate     DateTime?
+  paidAt      DateTime?
+  status      String    @default("pending")
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  company Company @relation(fields: [companyId], references: [id])
+  @@index([companyId, status])
+}
+
+// DocumentRequirement: which templates must be sent for a procedure or package
+model DocumentRequirement {
+  id           String   @id @default(uuid())
+  companyId    String
+  procedureId  String?
+  packageId    String?
+  templateId   String
+  documentType String   @default("contract") // contract | consent | anamnesis | other
+  label        String?
+  triggerOn    String   @default("contract_created") // contract_created | appointment_scheduled | appointment_completed
+  order        Int      @default(0)
+  isRequired   Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  company   Company    @relation(fields: [companyId], references: [id])
+  procedure Procedure? @relation(fields: [procedureId], references: [id])
+  package   Package?   @relation(fields: [packageId], references: [id])
+  template  Template   @relation(fields: [templateId], references: [id])
+  contractDocuments ContractDocument[]
+
+  @@index([companyId])
+}
+
+// Tracks which documents were sent per contract
+model ContractDocument {
+  id            String    @id @default(uuid())
+  contractId    String
+  requirementId String
+  formLinkId    String?   @unique
+  status        String    @default("pending") // pending | sent | filled | signed
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  contract    Contract            @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  requirement DocumentRequirement @relation(fields: [requirementId], references: [id])
+  formLink    FormLink?           @relation(fields: [formLinkId], references: [id])
+
+  @@index([contractId])
+}
+
+// Pre/post procedure orientation content
+model Orientation {
+  id          String   @id @default(uuid())
+  companyId   String
+  procedureId String?
+  packageId   String?
+  title       String
+  content     String
+  videoUrl    String?
+  type        String   @default("post") // pre | post
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id])
+  procedure Procedure? @relation(fields: [procedureId], references: [id])
+  package   Package?   @relation(fields: [packageId], references: [id])
+
+  @@index([companyId])
+}
+
+// Professional weekly schedule — which days/hours they work
+model ProfessionalSchedule {
+  id             String  @id @default(uuid())
+  professionalId String
+  companyId      String
+  dayOfWeek      Int     // 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday
+  startTime      String  // "09:00"
+  endTime        String  // "18:00"
+  isActive       Boolean @default(true)
+
+  professional Professional  @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  breaks       ScheduleBreak[]
+
+  @@unique([professionalId, dayOfWeek])
+  @@index([professionalId])
+}
+
+// Optional lunch/break periods within a schedule day
+model ScheduleBreak {
+  id         String  @id @default(uuid())
+  scheduleId String
+  startTime  String  // "12:00"
+  endTime    String  // "13:00"
+  label      String? @default("Almoço")
+
+  schedule ProfessionalSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+}
